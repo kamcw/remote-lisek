@@ -1,14 +1,14 @@
 /**
  * End-to-end tests: node tests/e2e/run.mjs [bidi|extension] [program]
  *
- * Both engines run at the same time, each with its own temporary profile. The
+ * The release build is tested by default, so it has to be up to date. Both engines run at the same time, each with its own temporary profile. The
  * regular profile of Firefox and its native messaging hosts are not touched.
  */
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { ROOT, serve } from "./lib.mjs";
 
-const [only = "all", program = path.join(ROOT, "target/debug/remote-lisek.exe")] = process.argv.slice(2);
+const [only = "all", program = path.join(ROOT, "target/release/remote-lisek.exe")] = process.argv.slice(2);
 const base = path.join(ROOT, ".claude/e2e-runs", String(process.pid));
 const site = await serve();
 let failures = 0;

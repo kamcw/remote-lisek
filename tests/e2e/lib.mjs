@@ -1,5 +1,5 @@
 /** Helpers of the end-to-end tests. They use nothing but Node itself. */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,6 +18,12 @@ export async function until(what, check, ms = 10_000) {
     if (Date.now() > end) throw new Error(`timeout: ${what}`);
     await sleep(50);
   }
+}
+
+/** Runs a PowerShell expression and returns the lines of its output. */
+export function powershell(script, env = {}) {
+  const options = { encoding: "utf8", env: { ...process.env, ...env } };
+  return execFileSync("pwsh", ["-NoProfile", "-Command", script], options).split(/\r?\n/).filter(Boolean);
 }
 
 // --------------------------------------------------------------------- pages
@@ -53,6 +59,13 @@ const PAGES = {
     <input aria-label="Inner field" style="display:block;width:200px;height:40px">`,
   "/log": `<title>Log</title><script>console.log('hello',{a:1});console.error('bad thing');fetch('/api?token=abc123');setTimeout(()=>{throw new Error('late failure')})</script>`,
   "/scroll": `<title>Scroll</title><div style="height:5000px">tall</div><button>Bottom button</button>`,
+  "/long": `<title>Long</title>${"<p>A paragraph of some length.</p>".repeat(200)}`,
+  "/code": `<title>Code</title><input name=otp-code style="font:40px monospace"><script>document.querySelector('input').value=location.hash.slice(1)</script>`,
+  "/covered": `<title>Covered</title><style>div{position:fixed;inset:0;background:#0008}</style>
+    <button onclick="document.title='was clicked'">Under</button><div>Accept cookies</div>
+    <label style="position:relative;z-index:1"><input type=checkbox style="opacity:0"><b style="position:absolute;inset:0">Custom</b></label>`,
+  "/tinted": `<title>Tinted</title><iframe src="http://localhost:PORT/tint" width=400 height=200></iframe>`,
+  "/tint": `<script>document.documentElement.style.background='hsl('+Math.random()*360+' 90% 50%)'</script>`,
   "/drag": `<title>Drag</title><style>body{margin:0}div{position:absolute;width:80px;height:80px}</style>
     <div id=a draggable=true style="left:0;top:0;background:red">A</div><div id=b style="left:200px;top:0;background:blue">B</div>
     <script>a.ondragstart=e=>e.dataTransfer.setData('text','payload');b.ondragover=e=>e.preventDefault();b.ondrop=e=>{e.preventDefault();b.textContent=e.dataTransfer.getData('text')}</script>`,
@@ -119,6 +132,13 @@ export class Mcp {
     if (error) throw new Error(`${name}: ${JSON.stringify(error)}`);
     const text = result.content.filter((item) => item.type === "text").map((item) => item.text).join("\n");
     return { text, images: result.content.filter((item) => item.type === "image"), failed: result.isError === true };
+  }
+
+  /** Starts a call which the client gives up. */
+  abandon(name, args) {
+    this.request("tools/call", { name, arguments: args });
+    const requestId = this.next;
+    return () => this.send({ method: "notifications/cancelled", params: { requestId } });
   }
 
   async call(name, args) {

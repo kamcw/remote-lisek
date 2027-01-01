@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { Driver, Mcp, ROOT, sleep, until } from "./lib.mjs";
+import { Driver, Mcp, ROOT, powershell, sleep, until } from "./lib.mjs";
 import { shared } from "./suite.mjs";
 
 const EXTENSION = "remote-lisek@kamcw.github.io";
@@ -116,6 +116,7 @@ async function scenario({ driver, extension, program, home, site, engine, check,
     assert.ok((await click).failed);
     assert.ok(!(await other.call("tabs_context")).text.includes("trusted"));
     assert.ok((await mcp.raw("read_page", { tabId })).failed, "tabs of another session");
+    await other.call("tabs_close", { tabId });
     await other.close();
   });
 
@@ -131,6 +132,51 @@ async function scenario({ driver, extension, program, home, site, engine, check,
     const pending = mcp.raw("computer", { tabId, action: "left_click", coordinate: [100, 110] });
     assert.ok((await answer("deny")).includes(inner));
     assert.ok((await pending).failed);
+    const shot = async () => {
+      await open("/tinted");
+      return (await mcp.call("computer", { tabId, action: "screenshot" })).images[0].data;
+    };
+    const hidden = [await shot(), await shot()];
+    await set({ grants: { [origin]: "act", [inner]: "act" } });
+    assert.ok(hidden[0] === hidden[1], "the frame is visible");
+    assert.ok((await shot()) !== hidden[0], "an allowed frame is hidden");
+  });
+
+  await check("a cancelled call closes its question and has no effect", async () => {
+    const other = new Mcp(program, [], env, "impatient");
+    await set({ grants: {} });
+    await other.ready;
+    const cancel = other.abandon("tabs_create", { url: `${site.url}/second` });
+    await until("a prompt", async () => (await prompts())[0]);
+    cancel();
+    await until("the prompt to close", async () => (await prompts()).length === 0);
+    assert.ok((await other.call("tabs_context")).text.includes("no tabs"));
+    const again = other.raw("tabs_create", { url: `${site.url}/second` });
+    await answer("deny");
+    assert.ok((await again).text.includes("refused"), "the cancellation is not a refusal");
+    await other.close();
+  });
+
+  await check("a tab moved to another session leaves nothing to the first one", async () => {
+    const [giver, taker] = [new Mcp(program, [], env, "giver"), new Mcp(program, [], env, "taker")];
+    await set({ grants: { [origin]: "read" } });
+    const { tabId: moved } = JSON.parse((await giver.call("tabs_create", { url: `${site.url}/log` })).text);
+    await until("requests", async () => (await giver.call("read_network", { tabId: moved })).text.includes("/api"));
+    await taker.call("tabs_context");
+    const pending = giver.raw("computer", { tabId: moved, action: "left_click", coordinate: [100, 100] });
+    await until("a prompt", async () => (await prompts())[0]);
+    const share = `browser.runtime.sendMessage({ type: "state" }).then(({ sessions }) =>
+      browser.runtime.sendMessage({ type: "share", tabId: ${moved}, session: sessions.find((item) => item.client === "taker").id })).then(() => 1)`;
+    await inPopup(share);
+    await answer("allow", { level: "act" });
+    const result = await pending;
+    assert.ok(result.failed && result.text.includes("not available"), result.text);
+    assert.ok((await giver.raw("read_page", { tabId: moved })).failed);
+    const log = (await taker.call("read_network", { tabId: moved })).text;
+    assert.ok(!log.includes("/api"), log);
+    await taker.call("tabs_close", { tabId: moved });
+    await Promise.all([giver.close(), taker.close()]);
+    await set({ grants: { [origin]: "act" } });
   });
 
   await check("a withdrawn permission stops a batch", async () => {
@@ -226,13 +272,16 @@ async function scenario({ driver, extension, program, home, site, engine, check,
     console.log(`     median: ${report.join(", ")}`);
   });
 
-  await check("idle processes use little memory and no processor time", async () => {
+  await check("idle processes use little memory, no processor time and no ports", async () => {
     const pids = { server: mcp.child.pid, host: Number.parseInt((await readdir(instances))[0], 10) };
     const usage = () => {
       const script = `Get-Process -Id ${Object.values(pids)} | ForEach-Object { "$($_.Id) $($_.PrivateMemorySize64) $($_.TotalProcessorTime.TotalMilliseconds)" }`;
       const output = execFileSync("powershell", ["-NoProfile", "-Command", script], { encoding: "utf8" });
       return Object.fromEntries(output.trim().split(/\r?\n/).map((line) => [line.split(" ")[0], line.replace(",", ".").split(" ").slice(1).map(Number)]));
     };
+    // This engine uses a named pipe only, so there is no port to protect.
+    const ports = powershell(`Get-NetTCPConnection | Where-Object { $_.OwningProcess -in ${Object.values(pids)} }`);
+    assert.deepEqual(ports, []);
     const before = usage();
     await sleep(8000);
     const after = usage();

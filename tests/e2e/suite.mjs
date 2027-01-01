@@ -25,7 +25,11 @@ export async function shared({ mcp, site, home, engine, check }) {
     }
     assert.ok(!text.includes("hunter2") && !text.includes("invisible text"), text);
     assert.ok(!(await read({ filter: "interactive" })).includes("heading"));
-    assert.match(await read({ maxChars: 500 }), /.{0,520}/s);
+    await open("/long");
+    const [short, long] = [await read({ maxChars: 500 }), await read()];
+    assert.ok(short.length < 700 && long.length > 5000, `${short.length} of ${long.length}`);
+    await open("/form");
+    assert.ok((await mcp.raw("read_page", { tabId, maxChars: 10 })).failed, "limits are enforced");
   });
 
   await check("type, key and submit", async () => {
@@ -71,6 +75,11 @@ export async function shared({ mcp, site, home, engine, check }) {
     await mcp.call("file_upload", { tabId, ref, paths: [file] });
     await until("upload", async () => (await read()).includes("file photo.txt 1500000 abcde"));
     assert.ok((await mcp.raw("file_upload", { tabId, ref, paths: [path.join(home, "config.json")] })).failed);
+    const second = path.join(dir, "second.txt");
+    await writeFile(second, "vwxyz");
+    assert.ok((await mcp.raw("file_upload", { tabId: 999_999, ref, paths: [file] })).failed);
+    await mcp.call("file_upload", { tabId, ref, paths: [second] });
+    await until("the second file", async () => (await read()).includes("file second.txt 5 vwxyz"));
   });
 
   await check("trust of clicks", async () => {
@@ -93,6 +102,42 @@ export async function shared({ mcp, site, home, engine, check }) {
     await until("new tab", async () => (await mcp.raw("get_page_text", { tabId: id })).text.includes("Body text of the article."));
     await mcp.call("tabs_close", { tabId: id });
     assert.ok((await mcp.raw("read_page", { tabId: id })).failed);
+  });
+
+  await check("references do not survive their page or reach another tab", async () => {
+    await open("/form");
+    const old = refOf(await read(), "Full name");
+    await open("/links");
+    const text = await read();
+    assert.ok((await mcp.raw("computer", { tabId, action: "left_click", ref: old })).failed);
+    assert.equal(await read(), text);
+    await open("/frames");
+    const inner = refOf(await read(), "Inner button");
+    const { tabId: other } = JSON.parse((await mcp.call("tabs_create", { url: `${site.url}/second` })).text);
+    assert.ok((await mcp.raw("computer", { tabId: other, action: "left_click", ref: inner })).failed);
+    assert.ok(!(await read()).includes("inner clicked"));
+    await mcp.call("tabs_close", { tabId: other });
+  });
+
+  await check("a covered element is not clicked", async () => {
+    await open("/covered");
+    const text = await read();
+    const refused = await mcp.raw("computer", { tabId, action: "left_click", ref: refOf(text, '"Under"') });
+    assert.ok(refused.failed && refused.text.includes("covered by"), refused.text);
+    assert.ok(!(await mcp.call("tabs_context")).text.includes("was clicked"));
+    await click({ ref: refOf(text, "checkbox") });
+    assert.match(await read(), /checkbox .*checked/);
+  });
+
+  await check("screenshots hide codes", async () => {
+    const shot = async (code) => {
+      await open(`/second`);
+      await open(`/code#${code}`);
+      return (await mcp.call("computer", { tabId, action: "screenshot" })).images[0].data;
+    };
+    const [first, second, longer] = [await shot("111111"), await shot("987654"), await shot("1")];
+    assert.ok(first === second, "the code is visible");
+    assert.ok(first !== longer, "the field is visible");
   });
 
   await check("shadow DOM", async () => {
