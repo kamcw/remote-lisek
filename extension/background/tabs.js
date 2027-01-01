@@ -5,12 +5,13 @@
  * moving a tab in or out of it does not change any permission.
  */
 import { ToolError } from "./errors.js";
+import { forgetLogs, watchNetwork } from "./monitor.js";
 
 /** Session by number assigned by the native host. */
 export const sessions = new Map();
 
 export function openSession(id, client) {
-  const session = { id, client, tabs: new Set(), grants: new Map(), refused: new Set(), groupId: undefined, approved: undefined, upload: [] };
+  const session = { id, client, tabs: new Set(), grants: new Map(), refused: new Set(), groupId: undefined, approved: undefined, upload: [], requests: new Map() };
   sessions.set(id, session);
   return session;
 }
@@ -18,8 +19,13 @@ export function openSession(id, client) {
 export const sessionOfTab = (tabId) => [...sessions.values()].find((session) => session.tabs.has(tabId));
 
 export async function adopt(session, tabId) {
-  sessionOfTab(tabId)?.tabs.delete(tabId);
+  const previous = sessionOfTab(tabId);
+  if (previous && previous !== session) {
+    previous.tabs.delete(tabId);
+    forgetLogs(tabId);
+  }
   session.tabs.add(tabId);
+  watchNetwork(tabId);
   try {
     const { windowId } = await browser.tabs.get(tabId);
     const current = session.groupId === undefined ? null : await browser.tabGroups.get(session.groupId).catch(() => null);

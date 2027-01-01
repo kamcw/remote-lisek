@@ -26,7 +26,11 @@
 
   const byRef = new Map();
   const refOf = new WeakMap();
-  let lastRef = 0;
+  /**
+   * Numbering starts at a random place in every document, so a reference kept
+   * from a previous page does not name an unrelated element of the next one.
+   */
+  let lastRef = Math.floor(Math.random() * 1e7);
   let pruneAt = 4000;
 
   function refFor(el) {
@@ -118,6 +122,9 @@
     return flat.length > max ? `${flat.slice(0, max)}…` : flat;
   };
 
+  /** Text as rendered, without hidden descendants which only an assistant would read. */
+  const shownText = (el) => (el.firstElementChild ? el.innerText : null) ?? el.textContent;
+
   const isEditable = (el) => el?.isContentEditable === true;
   const isTextField = (el) =>
     el?.localName === "textarea" || (el?.localName === "input" && !(el.type in INPUT_ROLES && !["search", "number"].includes(el.type)));
@@ -155,13 +162,13 @@
     const label = clean(el.getAttribute("aria-label"));
     if (label) return label;
     if (el.labels?.length) {
-      const text = clean([...el.labels].map((item) => item.textContent).join(" "));
+      const text = clean([...el.labels].map(shownText).join(" "));
       if (text) return text;
     }
     if (el.localName === "input" && ["submit", "button", "reset"].includes(el.type)) return clean(el.value) || el.type;
     if (el.localName === "img" || el.type === "image") return clean(el.alt);
     if (NAMED_BY_CONTENT.has(role)) {
-      const text = clean(el.textContent) || clean(el.querySelector("img[alt], svg title")?.alt ?? el.querySelector("svg title")?.textContent);
+      const text = clean(shownText(el)) || clean(el.querySelector("img[alt], svg title")?.alt ?? el.querySelector("svg title")?.textContent);
       if (text) return text;
     }
     return clean(el.getAttribute("placeholder")) || clean(el.getAttribute("title")) || clean(el.getAttribute("name"));
@@ -314,7 +321,7 @@
       const leafText = !role && !control && el.childElementCount === 0;
       if (role || control || leafText) {
         const shown = role ?? (control ? (isEditable(el) ? "textbox" : "clickable") : "text");
-        const name = fold(leafText ? clean(el.textContent) : nameOf(el, shown));
+        const name = fold(leafText ? clean(shownText(el)) : nameOf(el, shown));
         const hints = fold(`${el.id} ${el.getAttribute("name") ?? ""} ${el.getAttribute("type") ?? ""} ${el.getAttribute("placeholder") ?? ""} ${el.getAttribute("title") ?? ""} ${el.getAttribute("data-testid") ?? ""}`);
         const roleWords = ROLE_WORDS[shown] ?? [shown];
         let score = 0;
@@ -333,7 +340,7 @@
     });
     found.sort((a, b) => b.score - a.score);
     return found.slice(0, 20).map(({ score, el, shown }) => {
-      const line = shown === "text" ? `text ${JSON.stringify(clean(el.textContent))} [${refFor(el)}${suffix}]` : describe(el, shown, suffix);
+      const line = shown === "text" ? `text ${JSON.stringify(clean(shownText(el)))} [${refFor(el)}${suffix}]` : describe(el, shown, suffix);
       return { score, line };
     });
   }
@@ -354,6 +361,43 @@
     return { w, h, k: Math.min(1, MAX_SIDE / Math.max(w, h)), x: scrollX, y: scrollY, width };
   }
 
+  /** Restores the styles changed for a screenshot. */
+  let uncover = null;
+
+  /**
+   * Hides secrets and foreign frames while a screenshot is taken.
+   *
+   * Passwords are never rendered, but codes and card numbers are. `frames`
+   * lists the frames which may be shown; without it all of them may.
+   */
+  function cover({ frames }) {
+    uncover?.();
+    const changed = [];
+    const set = ({ style }, property, value) => {
+      changed.push([style, property, style.getPropertyValue(property), style.getPropertyPriority(property)]);
+      style.setProperty(property, value, "important");
+    };
+    const isForeign = (el) => {
+      if (!frames || !["iframe", "frame", "embed", "object"].includes(el.localName)) return false;
+      const id = browser.runtime.getFrameId(el);
+      return id > 0 && !frames.includes(id);
+    };
+    const search = (root) => {
+      for (const el of root.querySelectorAll("*")) {
+        if (isTextField(el) && el.value && isSecret(el)) set(el, "-webkit-text-security", "disc");
+        else if (isForeign(el)) set(el, "visibility", "hidden");
+        const shadow = shadowOf(el);
+        if (shadow) search(shadow);
+      }
+    };
+    search(document);
+    uncover = () => {
+      for (const [style, property, value, priority] of changed) style.setProperty(property, value, priority);
+      uncover = null;
+    };
+    return true;
+  }
+
   /** Converts screenshot pixels to CSS pixels, unless the caller already did. */
   function toCss([x, y], css) {
     const k = css ? 1 : metrics().k;
@@ -370,8 +414,7 @@
 
   /** Point of an element inside the viewport, used by engines with native input. */
   function locate({ ref }) {
-    const el = fromRef(ref);
-    const [x, y] = centerOf(el);
+    const { el, x, y } = uncovered({ ref });
     return { x, y, what: brief(el), select: el.localName === "select", file: el.type === "file" };
   }
 
@@ -420,13 +463,24 @@
       const el = fromRef(ref);
       const [x, y] = centerOf(el);
       const top = deepestAt(x, y);
-      const covered = top && !closest(top, (node) => node === el) && !closest(el, (node) => node === top);
+      // Custom checkboxes hide the field and show an element of its label instead.
+      const own = [el, ...(el.labels ?? [])];
+      const covered = top && !closest(top, (node) => own.includes(node)) && !closest(el, (node) => node === top);
       return { el: !covered && top && top.localName !== "iframe" ? top : el, x, y, covered: covered ? brief(top) : null };
     }
     const [x, y] = toCss(coordinate, css);
     const el = deepestAt(x, y);
     if (!el) throw new PageError("invalid", "The point lies outside the visible page.");
     return { el, x, y, covered: null };
+  }
+
+  /** Resolves a target which a person could click as well. */
+  function uncovered(args) {
+    const target = resolve(args);
+    if (target.covered) {
+      throw new PageError("invalid", `${brief(target.el)} is covered by ${target.covered}. Nothing was clicked. Deal with the covering element first.`);
+    }
+    return target;
   }
 
   function focusFrom(el) {
@@ -443,7 +497,7 @@
   }
 
   function click(args) {
-    const { el, x, y, covered } = resolve(args);
+    const { el, x, y } = uncovered(args);
     const inner = nested(el, x, y);
     if (inner) {
       el.focus({ preventScroll: true });
@@ -488,7 +542,7 @@
         }
       }
     }
-    return { text: `Clicked ${what}.${covered ? ` Note: it is covered by ${covered}.` : ""}` };
+    return { text: `Clicked ${what}.` };
   }
 
   function hover(args) {
@@ -853,7 +907,7 @@
 
   const operations = {
     frame_at: frameAt, active: activeElement, typed, draggable, element: ({ ref }) => fromRef(ref),
-    metrics, locate, click, hover, drag, type, key, scroll, upload, find,
+    metrics, cover, uncover: () => uncover?.(), locate, click, hover, drag, type, key, scroll, upload, find,
     read_page: readPage, page_text: pageText, form_input: formInput, scroll_to: scrollToRef,
   };
 

@@ -1,8 +1,10 @@
 /** Bounded logs of the console and the network, kept only for tabs of an agent. */
 import { hasAccess } from "./access.js";
+import { within } from "./errors.js";
 import { sessionOfTab } from "./tabs.js";
 
 const MAX_REQUESTS = 300;
+const PAGE_WAIT = 10_000;
 
 /** Requests and listeners by tab. */
 const networks = new Map();
@@ -44,6 +46,14 @@ export function unwatchNetwork(tabId) {
 
 browser.tabs.onRemoved.addListener(unwatchNetwork);
 
+/** Deletes what was recorded for the previous owner of a tab. */
+export function forgetLogs(tabId) {
+  unwatchNetwork(tabId);
+  const details = { target: { tabId }, world: "MAIN", func: takeConsole, args: [true] };
+  // Pages which cannot be scripted have no console record either.
+  browser.scripting.executeScript(details).catch(() => {});
+}
+
 /** Returns only requests made by sites which the session may read. */
 export function readNetwork(session, { tabId, urlPattern, limit = 50, clear }) {
   const entries = networks.get(tabId)?.entries ?? [];
@@ -67,14 +77,18 @@ const startConsole = (tabId, immediately) =>
 /**
  * Runs a load with the console recorded from the first script of the page.
  *
- * The registration covers every tab of the site, so it lasts only as long as
- * the load. Patterns have no port, hence the host name alone.
+ * The registration covers every tab of the host, because patterns have neither
+ * a tab nor a port. It is therefore left out while the user has the same host
+ * open elsewhere, and otherwise lasts only as long as the load.
  */
-export async function recordingConsole(tabId, url, work) {
+export async function recordingConsole(session, tabId, url, work) {
   const id = `console-${tabId}`;
+  const matches = [`${url.protocol}//${url.hostname}/*`];
+  const open = await browser.tabs.query({ url: matches });
+  if (open.some((tab) => !session.tabs.has(tab.id))) return work();
   const script = {
     id,
-    matches: [`${url.protocol}//${url.hostname}/*`],
+    matches,
     js: ["/console.js"],
     runAt: "document_start",
     world: "MAIN",
@@ -99,18 +113,20 @@ browser.webNavigation.onCommitted.addListener(({ tabId, frameId, url }) => {
 /** Runs in the world of the page. Its result is untrusted. */
 function takeConsole(clear) {
   const entries = window[Symbol.for("remote-lisek.console")];
-  return Array.isArray(entries) ? (clear ? entries.splice(0) : entries.slice()) : null;
+  return Array.isArray(entries) ? (clear ? entries.splice(0) : entries).slice(-300) : null;
 }
 
 export async function readConsole(document, { pattern, onlyErrors, limit = 50, clear }) {
-  const [{ result }] = await browser.scripting.executeScript({
+  const details = {
     target: { tabId: document.tabId, documentIds: [document.documentId] },
     world: "MAIN",
     func: takeConsole,
     args: [clear === true],
-  });
+  };
+  const stuck = "The page does not respond.";
+  const [{ result }] = await within(PAGE_WAIT, browser.scripting.executeScript(details), stuck);
   if (!Array.isArray(result)) {
-    await startConsole(document.tabId, false);
+    await within(PAGE_WAIT, startConsole(document.tabId, false), stuck);
     return "Recording starts now. Reload the page to capture earlier messages.";
   }
   const wanted = pattern?.toLowerCase();

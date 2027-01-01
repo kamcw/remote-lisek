@@ -1,9 +1,9 @@
 /** Tools available to a connected session. The set is closed: no tool accepts code. */
 import { hasAccess, requireAccess, requireConnection } from "./access.js";
-import { allDocuments, call, openDocument, parseRef, perform } from "./document.js";
+import { allDocuments, call, openDocument, parseRef, perform, withCover } from "./document.js";
 import { ToolError, within } from "./errors.js";
-import { readConsole, readNetwork, recordingConsole, watchNetwork } from "./monitor.js";
-import { Watch, adopt, enqueue, requireTab } from "./tabs.js";
+import { readConsole, readNetwork, recordingConsole } from "./monitor.js";
+import { Watch, adopt, enqueue, requireTab, sessionOfTab } from "./tabs.js";
 
 const LOAD_WAIT = 15_000;
 /** Time in which a click or a key usually starts a navigation. */
@@ -39,19 +39,25 @@ function webAddress(input) {
 }
 
 const openAddress = (session, tabId, url) =>
-  load(session, tabId, () => recordingConsole(tabId, url, async () => {
+  load(session, tabId, () => recordingConsole(session, tabId, url, async () => {
     const watch = new Watch(tabId);
-    await browser.tabs.update(tabId, { url: url.href });
-    await watch.settled(["ready", "complete", "moved"], LOAD_WAIT);
-    watch.close();
+    try {
+      await browser.tabs.update(tabId, { url: url.href });
+      await watch.settled(["ready", "complete", "moved"], LOAD_WAIT);
+    } finally {
+      watch.close();
+    }
   }));
 
 /** Starts a load and describes the page once it has finished. */
 async function load(session, tabId, start, options) {
+  // The tab may have been moved to another session while the user was asked.
+  requireTab(session, tabId);
   const watch = new Watch(tabId, options);
   try {
     await start();
     const end = await watch.settled(["complete", "moved"], LOAD_WAIT);
+    requireTab(session, tabId);
     const state = JSON.stringify(await describeTab(session, tabId));
     if (end === "failed") throw new ToolError("failed", `The page could not be loaded (${watch.seen.get("failed").error}).`);
     if (end === "aborted") return text(`The address did not open a page; it may be a download. ${state}`);
@@ -72,13 +78,16 @@ async function tabsCreate(session, { url, newWindow }) {
     tab = await browser.tabs.create({ url: "about:blank", active: false });
   }
   await adopt(session, tab.id);
-  watchNetwork(tab.id);
   return address ? openAddress(session, tab.id, address) : text(JSON.stringify({ tabId: tab.id, url: "about:blank" }));
 }
 
 async function navigate(session, { tabId, url }) {
   const history = { back: () => browser.tabs.goBack(tabId), forward: () => browser.tabs.goForward(tabId), reload: () => browser.tabs.reload(tabId) };
-  if (Object.hasOwn(history, url)) return load(session, tabId, history[url], { blank: true });
+  if (Object.hasOwn(history, url)) {
+    const { url: current } = await browser.tabs.get(tabId);
+    if (/^https?:/.test(current)) await requireAccess(session, new URL(current).origin, "read");
+    return load(session, tabId, history[url], { blank: true });
+  }
   const address = webAddress(url);
   await requireAccess(session, address.origin, "read");
   return openAddress(session, tabId, address);
@@ -97,7 +106,9 @@ async function capture(session, tabId, region) {
     options.rect = { x: x0 + view.x, y: y0 + view.y, width, height };
     options.scale = Math.min(4, MAX_SIDE / Math.max(width, height));
   }
-  const image = await within(LOAD_WAIT, browser.tabs.captureTab(tabId, options), "Firefox did not return a screenshot.");
+  const image = await withCover(session, tabId, () =>
+    within(LOAD_WAIT, browser.tabs.captureTab(tabId, options), "Firefox did not return a screenshot."),
+  );
   // Fails when the document was replaced while the picture was taken.
   await call(session, document, "read", "metrics", {});
   const note = region ? [] : text(`Screenshot of ${Math.round(view.w * view.k)}x${Math.round(view.h * view.k)} pixels.`);
@@ -199,7 +210,9 @@ async function formInput(session, { tabId, ref, value }) {
 }
 
 /** Collects the pieces of files which do not fit into one message. */
-function uploadChunk(session, { data }) {
+function uploadChunk(session, { data, first }) {
+  // A cancelled upload may have left its beginning here.
+  if (first) session.upload = [];
   const size = session.upload.reduce((sum, item) => sum + item.length, data.length);
   if (size > MAX_UPLOAD) {
     session.upload = [];
@@ -212,6 +225,9 @@ function uploadChunk(session, { data }) {
 async function fileUpload(session, { tabId, ref, files }) {
   const chunks = session.upload;
   session.upload = [];
+  if (chunks.length !== files.reduce((sum, { parts }) => sum + parts, 0)) {
+    throw new ToolError("failed", "The files have not arrived completely. Try again.");
+  }
   const target = parseRef(ref);
   const complete = files.map(({ name, mime, parts }) => ({ name, mime, data: chunks.splice(0, parts).join("") }));
   return act(session, tabId, "upload", { ref: target.ref, files: complete }, target.frameId);
@@ -253,13 +269,21 @@ const TOOLS = {
 };
 
 /** Runs one request of a session. */
-export async function runTool(session, op, args) {
+export async function runTool(session, op, args, request) {
   if (!Object.hasOwn(TOOLS, op)) throw new ToolError("unsupported", `The extension does not offer "${op}".`);
+  const proceed = () => {
+    if (request.cancelled) throw new ToolError("failed", "The request has been cancelled.");
+  };
   await requireConnection(session);
+  proceed();
   const { tabId } = args;
   if (tabId === undefined) return TOOLS[op](session, args);
-  return enqueue(tabId, () => {
+  return enqueue(tabId, async () => {
+    proceed();
     requireTab(session, tabId);
-    return TOOLS[op](session, args);
+    const output = await TOOLS[op](session, args);
+    // Nothing is disclosed when the user has moved the tab to another session meanwhile.
+    if ((sessionOfTab(tabId) ?? session) !== session) requireTab(session, tabId);
+    return output;
   });
 }

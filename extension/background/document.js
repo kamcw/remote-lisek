@@ -5,8 +5,9 @@
  * between the permission check and the operation makes the operation fail
  * instead of reaching another page.
  */
-import { assertAccess, requireAccess } from "./access.js";
+import { assertAccess, hasAccess, requireAccess } from "./access.js";
 import { ToolError, within } from "./errors.js";
+import { requireTab } from "./tabs.js";
 
 const PAGE_WAIT = 30_000;
 const STUCK = "The page does not respond. It may still be loading or show a dialog which the user has to close.";
@@ -42,7 +43,12 @@ export async function allDocuments(tabId) {
 
 /** Calls an operation of the page agent and returns its raw result. */
 export async function call(session, document, level, name, args) {
-  assertAccess(session, document.origin, level);
+  // The user may have withdrawn the site or moved the tab to another session meanwhile.
+  const check = () => {
+    requireTab(session, document.tabId);
+    assertAccess(session, document.origin, level);
+  };
+  check();
   const [{ result }] = await execute({
     target: { tabId: document.tabId, documentIds: [document.documentId] },
     func: (operation, input) => globalThis.remoteLisek(operation, input),
@@ -50,7 +56,26 @@ export async function call(session, document, level, name, args) {
   });
   if (!result) throw new ToolError("gone", "The page has changed during the operation.");
   if (result.err) throw new ToolError(result.err.code, result.err.message);
+  check();
   return result.ok;
+}
+
+/** Takes a picture without secrets and without frames which the session may not read. */
+export async function withCover(session, tabId, take) {
+  const documents = await allDocuments(tabId);
+  const shown = documents.filter((document) => hasAccess(session, document.origin, "read"));
+  const frames = shown.map((document) => document.frameId);
+  try {
+    await Promise.all(shown.map((document) => call(session, document, "read", "cover", { frames })));
+    const picture = await take();
+    const known = new Set(documents.map((document) => document.documentId));
+    if ((await allDocuments(tabId)).some((document) => !known.has(document.documentId))) {
+      throw new ToolError("gone", "A frame of the page was changing during the screenshot. Try again.");
+    }
+    return picture;
+  } finally {
+    await Promise.allSettled(shown.map((document) => call(session, document, "read", "uncover", {})));
+  }
 }
 
 /**

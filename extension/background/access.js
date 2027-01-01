@@ -40,8 +40,9 @@ export function answerPrompt(id, answer) {
   if (prompt.windowId !== undefined) browser.windows.remove(prompt.windowId).catch(() => {});
 }
 
-export function cancelPrompts(session) {
-  for (const [id, prompt] of prompts) if (prompt.session === session) answerPrompt(id, null);
+/** Closes the questions of a session without recording a decision. */
+export function withdrawPrompts(session) {
+  for (const [id, prompt] of prompts) if (prompt.session === session) answerPrompt(id, undefined);
 }
 
 browser.windows.onRemoved.addListener((windowId) => {
@@ -53,7 +54,7 @@ function ask(session, key, details, apply) {
   for (const prompt of prompts.values()) if (prompt.session === session && prompt.key === key) return prompt.promise;
   const id = crypto.randomUUID();
   const { promise, resolve } = Promise.withResolvers();
-  const prompt = { session, key, details, resolve, promise: promise.then(apply) };
+  const prompt = { session, key, details, resolve, promise: promise.then((answer) => (answer === undefined ? undefined : apply(answer))) };
   prompts.set(id, prompt);
   browser.windows
     .create({ url: browser.runtime.getURL(`ui/prompt.html#${id}`), type: "popup", width: 480, height: 400 })

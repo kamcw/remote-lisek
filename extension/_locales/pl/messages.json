@@ -70,10 +70,10 @@
     "message": "Zakres"
   },
   "scopeRead": {
-    "message": "Czytanie treści i zrzuty ekranu"
+    "message": "Otwieranie adresów, czytanie treści i zrzuty ekranu"
   },
   "scopeAct": {
-    "message": "Czytanie, klikanie i pisanie"
+    "message": "To samo oraz klikanie, pisanie i wysyłanie formularzy"
   },
   "rememberSite": {
     "message": "Zapamiętaj dla tej witryny"

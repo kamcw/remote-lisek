@@ -1,7 +1,7 @@
 /** Connection to the native host and messages of the extension's own pages. */
-import { answerPrompt, cancelPrompts, onSettingsChanged, promptDetails, settings, settingsLoaded } from "./access.js";
+import { answerPrompt, onSettingsChanged, promptDetails, settings, settingsLoaded, withdrawPrompts } from "./access.js";
 import { ToolError } from "./errors.js";
-import { unwatchNetwork, watchNetwork } from "./monitor.js";
+import { unwatchNetwork } from "./monitor.js";
 import { adopt, openSession, release, sessions } from "./tabs.js";
 import { runTool } from "./tools.js";
 
@@ -38,7 +38,7 @@ function disconnect() {
 
 function endSession(session) {
   session.approved = false;
-  cancelPrompts(session);
+  withdrawPrompts(session);
   for (const tabId of session.tabs) unwatchNetwork(tabId);
   release(session);
 }
@@ -64,15 +64,36 @@ async function receive(current, { s: id, open, close, m: request }) {
     return;
   }
   if (!Number.isSafeInteger(request?.id)) return;
+  if (request.op === "cancel") {
+    cancel(session, request.id);
+    return;
+  }
+  const running = { cancelled: false };
+  session.requests.set(request.id, running);
   const reply = { id: request.id };
   try {
-    reply.ok = await runTool(session, request.op, request.args ?? {});
+    reply.ok = await runTool(session, request.op, request.args ?? {}, running);
     showState();
   } catch (error) {
     reply.err = { code: error instanceof ToolError ? error.code : "failed", message: error.message };
+  } finally {
+    session.requests.delete(request.id);
   }
   // The connection may have been replaced while the tool was running.
   if (port === current && sessions.get(id) === session) current.postMessage({ s: id, m: reply });
+}
+
+/**
+ * Stops a request which nobody waits for any more.
+ *
+ * An action already sent to the page is not undone. Open questions are closed,
+ * because an answer could no longer have the effect which the user expects.
+ */
+function cancel(session, id) {
+  const request = session.requests.get(id);
+  if (!request) return;
+  request.cancelled = true;
+  withdrawPrompts(session);
 }
 
 function showState() {
@@ -108,10 +129,7 @@ const HANDLERS = {
   },
   share: async ({ session: id, tabId }) => {
     const session = sessions.get(id);
-    if (session?.approved) {
-      await adopt(session, tabId);
-      watchNetwork(tabId);
-    }
+    if (session?.approved) await adopt(session, tabId);
     return state();
   },
   prompt: ({ id }) => promptDetails(id),
