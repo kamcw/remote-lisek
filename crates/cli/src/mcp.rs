@@ -91,6 +91,7 @@ impl Server {
         let arguments = if arguments.is_null() { json!({}) } else { arguments };
         let operation: Operation = serde_json::from_value(json!({ "op": name, "args": arguments }))
             .map_err(|error| invalid(format!("{name}: {error}")))?;
+        operation.check().map_err(invalid)?;
         if let Operation::Computer(args) = &operation
             && let protocol::ActionArgs::Wait(seconds) = args.action().map_err(invalid)?
         {

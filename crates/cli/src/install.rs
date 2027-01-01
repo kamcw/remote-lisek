@@ -17,6 +17,7 @@ fn installed_program() -> io::Result<PathBuf> {
 }
 
 pub(crate) fn install() -> Result<(), AnyError> {
+    paths::private_data_dir()?;
     let program = installed_program()?;
     let current = std::env::current_exe()?;
     if !same_file(&current, &program) {

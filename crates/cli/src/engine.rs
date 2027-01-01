@@ -76,6 +76,8 @@ impl Engine {
                 } else {
                     // The previous process has to release its profile first.
                     slot.take();
+                    paths::private_data_dir()
+                        .map_err(|error| EngineError::new(ErrorCode::Failed, format!("data directory: {error}")))?;
                     slot.insert(Arc::new(Box::pin(Browser::launch(options)).await?)).clone()
                 };
                 drop(slot);
@@ -103,10 +105,12 @@ impl Engine {
     async fn upload(&self, client: &Client, args: &FileUploadArgs) -> Result<Output, EngineError> {
         let files = upload::encode(&upload::allowed(&self.data_dir, &args.paths)?)?;
         let mut described = Vec::with_capacity(files.len());
+        let mut first = true;
         for file in files {
             described.push(json!({ "name": file.name, "mime": file.mime, "parts": file.parts.len() }));
             for data in file.parts {
-                client.call(&json!({ "op": "upload_chunk", "args": { "data": data } })).await?;
+                client.call(&json!({ "op": "upload_chunk", "args": { "data": data, "first": first } })).await?;
+                first = false;
             }
         }
         let args = json!({ "tabId": args.tab_id, "ref": args.reference, "files": described });
