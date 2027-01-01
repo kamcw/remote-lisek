@@ -24,6 +24,33 @@ pub enum Tool {
     Javascript(JavaScriptArgs),
 }
 
+impl Tool {
+    /// Checks the limits stated in the schemas, which clients are free to ignore.
+    ///
+    /// # Errors
+    /// Returns a description of the first value out of range.
+    pub fn check(&self) -> Result<(), String> {
+        let within = |name: &str, value: u32, range: std::ops::RangeInclusive<u32>| {
+            if range.contains(&value) {
+                Ok(())
+            } else {
+                Err(format!("`{name}` must be from {} to {}", range.start(), range.end()))
+            }
+        };
+        match self {
+            Self::ReadPage(ReadPageArgs { max_chars: Some(chars), .. })
+            | Self::GetPageText(PageTextArgs { max_chars: Some(chars), .. }) => {
+                within("maxChars", *chars, 500..=200_000)
+            }
+            Self::ResizeWindow(args) => {
+                within("width", args.width, 320..=7680)?;
+                within("height", args.height, 240..=4320)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TabsContextArgs {}
@@ -338,6 +365,14 @@ mod tests {
 
     fn computer(json: &str) -> ComputerArgs {
         serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn limits_of_the_schemas_are_enforced() {
+        let check = |json: &str| serde_json::from_str::<Tool>(json).unwrap().check();
+        assert!(check(r#"{"op":"read_page","args":{"tabId":1,"maxChars":500}}"#).is_ok());
+        assert!(check(r#"{"op":"read_page","args":{"tabId":1,"maxChars":4000000}}"#).is_err());
+        assert!(check(r#"{"op":"resize_window","args":{"tabId":1,"width":10,"height":600}}"#).is_err());
     }
 
     #[test]
