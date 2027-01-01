@@ -26,7 +26,7 @@ The extension is off after installation. The user turns it on, accepts each conn
 
 ## How to test
 
-1. Build and register the program: `cargo build --release`, then `target/release/remote-lisek install`.
+1. Download the program for Windows from the releases of this repository and run `remote-lisek.exe install`, or build it: `cargo build --release`, then `target/release/remote-lisek install`.
 2. Install the extension, click its button and turn on connections.
 3. Connect any MCP client to `remote-lisek mcp`, or run `npx @modelcontextprotocol/inspector remote-lisek mcp`.
 4. Call `tabs_create` with `{"url": "https://example.com"}`, accept both questions, then call `read_page`.

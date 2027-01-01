@@ -37,7 +37,7 @@ Zalogowane sesje, treść stron i działania wykonywane w imieniu użytkownika.
 
 Program sam nie łączy się z internetem. Firefox odrzuca połączenia z portem `bidi`, które mają nagłówek `Origin` strony internetowej albo obcy `Host`, więc strona w przeglądarce nie może z niego skorzystać. Dopóki sesja trwa, drugi program nie otworzy własnej.
 
-Profil silnika `bidi` jest pusty przy każdym uruchomieniu i kasowany po zakończeniu. Jeśli serwer został zabity, profil znika przy następnym użyciu.
+Profil silnika `bidi` jest pusty przy każdym uruchomieniu i kasowany po zakończeniu. Jeśli serwer został zabity albo pliki były jeszcze zajęte, profil znika przy następnym użyciu.
 
 ## Ryzyka, które pozostają
 

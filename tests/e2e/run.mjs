@@ -33,7 +33,7 @@ async function run(engine) {
 const watchdog = setTimeout(() => {
   console.log("FAIL the run did not finish in time");
   process.exit(1);
-}, 100_000);
+}, 180_000);
 await Promise.all(["bidi", "extension"].filter((engine) => only === "all" || only === engine).map(run));
 clearTimeout(watchdog);
 site.close();

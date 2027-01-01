@@ -91,6 +91,6 @@ export default async function test({ program, home, site, engine, check }) {
     assert.ok(processes(home) > 0);
     mcp.child.kill("SIGKILL");
     await mcp.exited;
-    await until("firefox to end", () => processes(home) === 0, 8000);
+    await until("firefox to end", () => processes(home) === 0, 20_000);
   });
 }

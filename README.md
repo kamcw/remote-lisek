@@ -4,6 +4,8 @@ Sterowanie Firefoksem z asystenta AI przez [MCP](https://modelcontextprotocol.io
 
 Jeden program napisany w Rust (ok. 3 MB, bez Node.js i Pythona) i rozszerzenie Firefoksa bez zależności.
 
+> **English:** Remote Lisek lets an AI assistant control Firefox over MCP. Download the program for Windows from [Releases](https://github.com/kamcw/remote-lisek/releases), run `remote-lisek.exe install`, add the extension and turn it on. You allow each site separately. See the [privacy policy](docs/privacy.md) and the [notes for reviewers](docs/amo-review.md).
+
 ## Dwa silniki
 
 | | `extension` (domyślny) | `bidi` |
@@ -18,12 +20,13 @@ Do pracy na Twoich kontach służy `extension`, do testowania własnych aplikacj
 
 ## Instalacja
 
-1. Zbuduj i zarejestruj program (Windows, macOS, Linux):
+1. Pobierz `remote-lisek-…-windows-x64.zip` z [wydań](https://github.com/kamcw/remote-lisek/releases), rozpakuj i uruchom w tym katalogu:
 
    ```
-   cargo build --release
-   target/release/remote-lisek install
+   .\remote-lisek.exe install
    ```
+
+   Program nie ma podpisu cyfrowego, więc Windows może wyświetlić ostrzeżenie SmartScreen. Sumy SHA-256 są w pliku `SHA256SUMS.txt`. Zamiast pobierać, możesz zbudować go z kodu: `cargo build --release`, potem `target/release/remote-lisek install`. Na macOS i Linuksie to jedyny sposób, a program nie był tam testowany.
 
    Polecenie kopiuje program do katalogu danych użytkownika i rejestruje go w Firefoksie. Nie wymaga uprawnień administratora.
 
@@ -89,7 +92,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 npx web-ext lint --source-dir extension
 cargo build --release && node tests/e2e/run.mjs   # oba silniki, Windows, na tymczasowych profilach
-npx web-ext build --source-dir extension --artifacts-dir dist
+node scripts/package.mjs          # pliki wydania dla Windows w dist/release
 ```
 
 | Katalog | Zawartość |
@@ -101,3 +104,7 @@ npx web-ext build --source-dir extension --artifacts-dir dist
 | `extension` | rozszerzenie; `page.js` jest wspólny dla obu silników |
 
 Uwagi dla recenzenta Mozilli: [docs/amo-review.md](docs/amo-review.md).
+
+## Licencja
+
+[MIT](LICENSE)
