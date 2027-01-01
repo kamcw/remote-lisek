@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Remote Lisek",
+  "version": "0.1.0",
+  "description": "__MSG_description__",
+  "default_locale": "en",
+  "homepage_url": "https://github.com/kamcw/remote-lisek",
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg", "128": "icons/icon.svg" },
+  "permissions": [
+    "nativeMessaging",
+    "scripting",
+    "storage",
+    "tabGroups",
+    "tabs",
+    "webNavigation",
+    "webRequest"
+  ],
+  "host_permissions": ["<all_urls>"],
+  "incognito": "not_allowed",
+  "background": { "scripts": ["background/main.js"], "type": "module" },
+  "action": {
+    "default_title": "Remote Lisek",
+    "default_popup": "ui/popup.html",
+    "default_icon": "icons/icon.svg",
+    "default_area": "navbar"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "remote-lisek@kamcw.github.io",
+      "strict_min_version": "153.0",
+      "data_collection_permissions": {
+        "required": ["websiteContent", "browsingActivity", "websiteActivity"]
+      }
+    }
+  }
+}

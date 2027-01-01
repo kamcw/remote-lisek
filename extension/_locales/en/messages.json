@@ -1,0 +1,101 @@
+{
+  "description": {
+    "message": "Lets an AI assistant on this computer (MCP) use tabs you allow: read pages, click, type and take screenshots."
+  },
+  "enabled": {
+    "message": "Allow connections from this computer"
+  },
+  "askConnections": {
+    "message": "Ask about every new connection"
+  },
+  "sessions": {
+    "message": "Connected programs"
+  },
+  "sites": {
+    "message": "Sites always allowed"
+  },
+  "statusOff": {
+    "message": "Turned off. No program can connect."
+  },
+  "statusReady": {
+    "message": "Ready. Waiting for programs on this computer."
+  },
+  "statusProblem": {
+    "message": "The companion program is not responding. Install Remote Lisek for your system and run: remote-lisek install"
+  },
+  "noSessions": {
+    "message": "None"
+  },
+  "noSites": {
+    "message": "None"
+  },
+  "share": {
+    "message": "Share this tab"
+  },
+  "end": {
+    "message": "Disconnect"
+  },
+  "remove": {
+    "message": "Remove"
+  },
+  "levelRead": {
+    "message": "reading"
+  },
+  "levelAct": {
+    "message": "reading and acting"
+  },
+  "askConnectionTitle": {
+    "message": "A program wants to connect"
+  },
+  "askConnectionText": {
+    "message": "The program calling itself “$CLIENT$” wants to open its own tabs in Firefox. You will decide about each site separately.",
+    "placeholders": {
+      "client": {
+        "content": "$1"
+      }
+    }
+  },
+  "askSiteTitle": {
+    "message": "Access to a site"
+  },
+  "askSiteText": {
+    "message": "“$CLIENT$” wants to use this site with your signed-in account:",
+    "placeholders": {
+      "client": {
+        "content": "$1"
+      }
+    }
+  },
+  "scope": {
+    "message": "Scope"
+  },
+  "scopeRead": {
+    "message": "Read content and take screenshots"
+  },
+  "scopeAct": {
+    "message": "Read, click and type"
+  },
+  "rememberSite": {
+    "message": "Remember for this site"
+  },
+  "rememberConnection": {
+    "message": "Do not ask about connections again"
+  },
+  "deny": {
+    "message": "Deny"
+  },
+  "allow": {
+    "message": "Allow"
+  },
+  "sessionRow": {
+    "message": "$CLIENT$, tabs: $COUNT$",
+    "placeholders": {
+      "client": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  }
+}

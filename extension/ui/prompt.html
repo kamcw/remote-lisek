@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8">
+    <title>Remote Lisek</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="module" src="prompt.js"></script>
+  </head>
+  <body>
+    <div class="head">
+      <img src="../icons/icon.svg" alt="">
+      <h1 id="title"></h1>
+    </div>
+    <p id="text"></p>
+    <p id="site" class="site" hidden></p>
+    <fieldset id="levels" hidden>
+      <legend data-i18n="scope"></legend>
+      <label><input type="radio" name="level" value="read"><span data-i18n="scopeRead"></span></label>
+      <label><input type="radio" name="level" value="act"><span data-i18n="scopeAct"></span></label>
+    </fieldset>
+    <label><input type="checkbox" id="remember"><span id="rememberText"></span></label>
+    <div class="buttons">
+      <button id="deny" data-i18n="deny"></button>
+      <button id="allow" class="primary" data-i18n="allow" disabled></button>
+    </div>
+  </body>
+</html>

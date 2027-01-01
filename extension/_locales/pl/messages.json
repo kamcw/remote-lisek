@@ -1,0 +1,101 @@
+{
+  "description": {
+    "message": "Pozwala asystentowi AI na tym komputerze (MCP) używać wskazanych kart: czytać strony, klikać, pisać i robić zrzuty."
+  },
+  "enabled": {
+    "message": "Zezwalaj na połączenia z tego komputera"
+  },
+  "askConnections": {
+    "message": "Pytaj o każde nowe połączenie"
+  },
+  "sessions": {
+    "message": "Połączone programy"
+  },
+  "sites": {
+    "message": "Witryny zawsze dozwolone"
+  },
+  "statusOff": {
+    "message": "Wyłączone. Żaden program się nie połączy."
+  },
+  "statusReady": {
+    "message": "Gotowe. Czeka na programy z tego komputera."
+  },
+  "statusProblem": {
+    "message": "Program towarzyszący nie odpowiada. Zainstaluj Remote Lisek w systemie i uruchom: remote-lisek install"
+  },
+  "noSessions": {
+    "message": "Brak"
+  },
+  "noSites": {
+    "message": "Brak"
+  },
+  "share": {
+    "message": "Udostępnij tę kartę"
+  },
+  "end": {
+    "message": "Rozłącz"
+  },
+  "remove": {
+    "message": "Usuń"
+  },
+  "levelRead": {
+    "message": "odczyt"
+  },
+  "levelAct": {
+    "message": "odczyt i działanie"
+  },
+  "askConnectionTitle": {
+    "message": "Program chce się połączyć"
+  },
+  "askConnectionText": {
+    "message": "Program przedstawiający się jako „$CLIENT$” chce otwierać własne karty w Firefoksie. O każdej witrynie zdecydujesz osobno.",
+    "placeholders": {
+      "client": {
+        "content": "$1"
+      }
+    }
+  },
+  "askSiteTitle": {
+    "message": "Dostęp do witryny"
+  },
+  "askSiteText": {
+    "message": "„$CLIENT$” chce używać tej witryny na zalogowanym koncie:",
+    "placeholders": {
+      "client": {
+        "content": "$1"
+      }
+    }
+  },
+  "scope": {
+    "message": "Zakres"
+  },
+  "scopeRead": {
+    "message": "Czytanie treści i zrzuty ekranu"
+  },
+  "scopeAct": {
+    "message": "Czytanie, klikanie i pisanie"
+  },
+  "rememberSite": {
+    "message": "Zapamiętaj dla tej witryny"
+  },
+  "rememberConnection": {
+    "message": "Nie pytaj więcej o połączenia"
+  },
+  "deny": {
+    "message": "Odmów"
+  },
+  "allow": {
+    "message": "Zezwól"
+  },
+  "sessionRow": {
+    "message": "$CLIENT$, karty: $COUNT$",
+    "placeholders": {
+      "client": {
+        "content": "$1"
+      },
+      "count": {
+        "content": "$2"
+      }
+    }
+  }
+}
