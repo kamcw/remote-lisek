@@ -1,0 +1,7 @@
+/target
+/dist
+/.claude/
+/.idea/
+node_modules/
+*.xpi
+*.zip
