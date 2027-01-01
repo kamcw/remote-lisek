@@ -18,6 +18,20 @@ pub(crate) fn random_name(data_dir: &Path) -> String {
     }
 }
 
+/// Tells whether a name read from a file has the form given by [`random_name`].
+///
+/// Any other name could lead to a foreign program or even to another computer.
+pub(crate) fn is_own(socket: &str, data_dir: &Path) -> bool {
+    let id = if cfg!(windows) {
+        socket.strip_prefix(r"\\.\pipe\remote-lisek-")
+    } else {
+        let path = Path::new(socket);
+        let inside = path.parent() == Some(&data_dir.join("instances"));
+        path.file_name().and_then(|name| name.to_str()?.strip_suffix(".sock")).filter(|_| inside)
+    };
+    id.is_some_and(|id| id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit()))
+}
+
 fn name(socket: &str) -> io::Result<Name<'_>> {
     socket.to_fs_name::<GenericFilePath>()
 }
@@ -60,4 +74,26 @@ pub(crate) async fn read_message(stream: &mut (impl AsyncRead + Unpin), limit: u
     let mut body = Vec::new();
     let read = stream.take(size as u64).read_to_end(&mut body).await?;
     if read == size { Ok(Some(body)) } else { Err(io::ErrorKind::UnexpectedEof.into()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_own_sockets_are_recognised() {
+        let dir = tempfile::tempdir().unwrap();
+        let own = random_name(dir.path());
+        assert!(is_own(&own, dir.path()));
+        let id = "0123456789abcdef0123456789abcdef";
+        for other in [
+            format!(r"\\server\pipe\remote-lisek-{id}"),
+            format!(r"\\.\pipe\other-{id}"),
+            format!(r"\\.\pipe\remote-lisek-..\{id}"),
+            format!("/tmp/{id}.sock"),
+            String::new(),
+        ] {
+            assert!(!is_own(&other, dir.path()), "{other}");
+        }
+    }
 }

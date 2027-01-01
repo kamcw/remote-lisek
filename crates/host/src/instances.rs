@@ -27,10 +27,14 @@ impl Instances {
         Self { dir: data_dir.join("instances") }
     }
 
-    /// Publishes a host and returns the path of its file.
-    pub fn publish(&self, instance: &Instance) -> io::Result<PathBuf> {
+    /// Creates the directory, which also holds the sockets on Unix.
+    pub fn prepare(&self) -> io::Result<()> {
         fs::create_dir_all(&self.dir)?;
-        restrict(&self.dir)?;
+        restrict(&self.dir)
+    }
+
+    /// Publishes a host which already accepts connections and returns the path of its file.
+    pub fn publish(&self, instance: &Instance) -> io::Result<PathBuf> {
         let path = self.dir.join(format!("{}.json", instance.pid));
         fs::write(&path, serde_json::to_vec(instance)?)?;
         Ok(path)
@@ -75,6 +79,7 @@ mod tests {
         let instances = Instances::new(dir.path());
         assert_eq!(instances.list(), Vec::new());
         let instance = Instance { socket: "a".into(), pid: 7, version: "1".into() };
+        instances.prepare().unwrap();
         let path = instances.publish(&instance).unwrap();
         fs::write(dir.path().join("instances/8.json"), b"{").unwrap();
         assert_eq!(instances.list(), vec![(path, instance)]);

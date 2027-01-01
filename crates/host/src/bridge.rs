@@ -51,13 +51,11 @@ enum Event {
 pub async fn run(data_dir: &Path, version: &str) -> io::Result<()> {
     let instances = Instances::new(data_dir);
     let name = socket::random_name(data_dir);
-    // The directory has to exist before the socket is created on Unix.
-    let file =
-        instances.publish(&Instance { socket: name.clone(), pid: std::process::id(), version: version.into() })?;
-    let served = match socket::listen(&name) {
-        Ok(listener) => serve(listener).await,
-        Err(error) => Err(error),
-    };
+    instances.prepare()?;
+    // Clients delete descriptions of hosts that do not answer, so the socket comes first.
+    let listener = socket::listen(&name)?;
+    let file = instances.publish(&Instance { socket: name, pid: std::process::id(), version: version.into() })?;
+    let served = serve(listener).await;
     std::fs::remove_file(file)
         .or_else(|error| if error.kind() == io::ErrorKind::NotFound { Ok(()) } else { Err(error) })?;
     served

@@ -42,6 +42,9 @@ impl Client {
     pub async fn connect(data_dir: &Path, hello: &Hello) -> io::Result<Self> {
         let hello = frame(&serde_json::to_vec(hello)?, MAX_COMMAND).map_err(io::Error::other)?;
         for (path, instance) in Instances::new(data_dir).list() {
+            if !socket::is_own(&instance.socket, data_dir) {
+                continue;
+            }
             match socket::connect(&instance.socket).await {
                 Ok(stream) => return Self::start(stream, hello).await,
                 Err(error) if matches!(error.kind(), io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused) => {
@@ -101,7 +104,7 @@ impl Client {
         let lost = || EngineError::new(ErrorCode::Unavailable, "the connection to Firefox is closed");
         let (sender, receiver) = oneshot::channel();
         self.waiting.lock().unwrap_or_else(PoisonError::into_inner).as_mut().ok_or_else(lost)?.insert(id, sender);
-        let _forget = Forget { waiting: &self.waiting, id };
+        let _abandon = Abandon { client: self, id };
         self.requests.send(message).await.map_err(|_| lost())?;
         match tokio::time::timeout(PATIENCE, receiver).await {
             Ok(Ok(reply)) => reply.into_result(),
@@ -116,16 +119,30 @@ fn unknown(cause: &str) -> EngineError {
     EngineError::new(ErrorCode::OutcomeUnknown, message)
 }
 
-/// Removes an entry also when the caller is cancelled.
-struct Forget<'a> {
-    waiting: &'a Waiting,
+/// Tells the extension that nobody waits for an answer any more.
+///
+/// It applies to a cancelled and to a timed out request. Without it an action
+/// could still be performed after the user has answered a question about it.
+struct Abandon<'a> {
+    client: &'a Client,
     id: u64,
 }
 
-impl Drop for Forget<'_> {
+impl Drop for Abandon<'_> {
     fn drop(&mut self) {
-        if let Some(waiting) = self.waiting.lock().unwrap_or_else(PoisonError::into_inner).as_mut() {
-            waiting.remove(&self.id);
+        let mut waiting = self.client.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        let unanswered = waiting.as_mut().and_then(|waiting| waiting.remove(&self.id)).is_some();
+        if unanswered
+            && let Ok(json) = serde_json::to_vec(&Request { id: self.id, body: &Cancel { op: "cancel" } })
+            && let Ok(message) = frame(&json, MAX_COMMAND)
+        {
+            // Fails when the connection has ended, which cancels everything.
+            drop(self.client.requests.try_send(message));
         }
     }
+}
+
+#[derive(Serialize)]
+struct Cancel {
+    op: &'static str,
 }
