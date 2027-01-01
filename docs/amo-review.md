@@ -10,7 +10,7 @@ The extension is plain JavaScript without a build step, minification or third-pa
 |---|---|
 | `nativeMessaging` | The only channel to the companion program. |
 | `<all_urls>` | `tabs.captureTab` requires it, and the user chooses the sites at run time. Each site still needs explicit consent in the extension. |
-| `scripting` | Injects the bundled `page.js` and `console.js`. No code is received from outside. |
+| `scripting` | Injects the bundled `page.js` and `console.js`. No code is received from outside. `console.js` is registered only during a load and not while the user has the same host open. |
 | `tabs`, `tabGroups` | Opens, lists and marks the tabs of the assistant. |
 | `webNavigation` | Detects the end of a page load and a change of the document. |
 | `webRequest` | Lists requests of the assistant's tabs for debugging. Listeners are limited to these tabs and never block. |

@@ -8,7 +8,7 @@ Jeden program napisany w Rust (ok. 3 MB, bez Node.js i Pythona) i rozszerzenie F
 
 | | `extension` (domyślny) | `bidi` |
 |---|---|---|
-| Przeglądarka | Twój Firefox z zalogowanymi kontami | osobny Firefox z pustym profilem |
+| Przeglądarka | Twój Firefox z zalogowanymi kontami | osobny Firefox z pustym profilem, kasowanym po zakończeniu |
 | Start | działa w otwartej przeglądarce | uruchamia się przy pierwszym użyciu |
 | Kliknięcia i klawisze | zdarzenia syntetyczne (`isTrusted = false`) | natywne |
 | Własny JavaScript | nie (zasady katalogu dodatków) | tak, narzędzie `javascript` |
@@ -57,7 +57,14 @@ Do pracy na Twoich kontach służy `extension`, do testowania własnych aplikacj
 
 ## Bezpieczeństwo
 
-Rozszerzenie jest wyłączone po instalacji. Pyta o każde nowe połączenie i o każdą witrynę, osobno o czytanie i o działanie. Cofnięcie zgody działa od następnego kroku. Szczegóły: [model zagrożeń](docs/threat-model.md), [polityka prywatności](docs/privacy.md).
+Rozszerzenie jest wyłączone po instalacji. Pyta o każde nowe połączenie i o każdą witrynę, osobno o czytanie i o działanie. Cofnięcie zgody działa od następnego kroku.
+
+- Silnik `extension` nie otwiera żadnego portu. Silnik `bidi` używa losowego portu dostępnego tylko z tego komputera.
+- Program nie łączy się z internetem i nie wysyła nic autorowi. Treść stron trafia do asystenta, a ten może przesłać ją dostawcy modelu.
+- Hasła, kody i numery kart są zakrywane w odczycie i na zrzutach, o ile da się rozpoznać pole.
+- Katalog danych jest dostępny tylko dla Twojego konta, systemu i administratorów.
+
+Szczegóły: [model zagrożeń](docs/threat-model.md), [polityka prywatności](docs/privacy.md).
 
 ## Wydajność
 
@@ -65,14 +72,14 @@ Zmierzone na Windows 11 i Firefoksie 162, build wydaniowy, silnik `extension`, l
 
 | | Wynik |
 |---|---|
-| Pamięć prywatna serwera MCP | 2,1 MB |
+| Pamięć prywatna serwera MCP | 2,0 MB |
 | Pamięć prywatna hosta | 1,1 MB |
 | Czas procesora obu procesów w spoczynku (8 s) | 0 ms |
-| `tabs_context` (mediana) | 0,8 ms |
-| `find`, `read_page` (mediana) | 2,3 ms, 2,7 ms |
-| Zrzut ekranu (mediana) | 7,5 ms |
+| `tabs_context` (mediana) | 1,0 ms |
+| `find`, `read_page` (mediana) | 2,6 ms, 2,4 ms |
+| Zrzut ekranu (mediana) | 8,9 ms |
 
-Pomiar powtarza `node tests/e2e/run.mjs extension target/release/remote-lisek.exe`. Nie obejmuje pamięci samego Firefoksa. Duże strony czyta się dłużej.
+Pomiar powtarza `node tests/e2e/run.mjs extension`. Nie obejmuje pamięci samego Firefoksa. Duże strony czyta się dłużej.
 
 ## Rozwój
 
@@ -81,7 +88,7 @@ cargo fmt --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
 npx web-ext lint --source-dir extension
-node tests/e2e/run.mjs            # oba silniki, Windows, na tymczasowych profilach
+cargo build --release && node tests/e2e/run.mjs   # oba silniki, Windows, na tymczasowych profilach
 npx web-ext build --source-dir extension --artifacts-dir dist
 ```
 

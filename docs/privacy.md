@@ -12,9 +12,9 @@ Przekazywane są, tylko z kart asystenta i tylko po zgodzie na daną witrynę:
 - komunikaty konsoli i lista żądań sieciowych bez wartości parametrów,
 - wyniki kliknięć i wpisywania tekstu.
 
-Zawartość pól z hasłami, kodami jednorazowymi i danymi kart płatniczych jest zastępowana znacznikiem. Okna prywatne są wykluczone.
+Zawartość pól z hasłami, kodami jednorazowymi i danymi kart płatniczych jest zastępowana znacznikiem, a na zrzutach ekranu zakrywana. Rozpoznanie opiera się na typie i nazwie pola, więc nie jest niezawodne. Zrzut pokazuje wszystko inne, co widać na stronie, oprócz ramek z witryn bez zgody. Asystent może też otwierać i wypełniać dozwolone witryny, a więc przekazywać im dane, na przykład w adresie. Okna prywatne są wykluczone.
 
-W przeglądarce zapisywane są wyłącznie ustawienia i lista witryn, dla których użytkownik wybrał „Zapamiętaj”. Treści stron nie są zapisywane. Zgodę można cofnąć w okienku rozszerzenia, a usunięcie rozszerzenia kasuje wszystkie jego dane.
+W przeglądarce zapisywane są wyłącznie ustawienia i lista witryn, dla których użytkownik wybrał „Zapamiętaj”. Treści stron nie są zapisywane. Osobny Firefox silnika `bidi` ma tymczasowy profil, kasowany po zakończeniu. Zgodę można cofnąć w okienku rozszerzenia, a usunięcie rozszerzenia kasuje wszystkie jego dane.
 
 ## English
 
@@ -28,6 +28,6 @@ The following data is passed on, only from tabs of the assistant and only after 
 - console messages and the list of network requests without parameter values,
 - results of clicks and typing.
 
-The content of fields with passwords, one-time codes and payment cards is replaced by a marker. Private windows are excluded.
+The content of fields with passwords, one-time codes and payment cards is replaced by a marker and covered in screenshots. Such fields are recognised by their type and name, so this is not infallible. A screenshot shows everything else visible on the page, except frames from sites which have not been allowed. The assistant can also open allowed sites and fill in their forms, and thereby pass data to them, for example in an address. Private windows are excluded.
 
-Only settings and the list of sites which the user chose to remember are stored in the browser. Page content is not stored. Consent can be withdrawn in the popup of the extension, and removing the extension deletes all of its data.
+Only settings and the list of sites which the user chose to remember are stored in the browser. Page content is not stored. The separate Firefox of the `bidi` engine has a temporary profile, deleted when it ends. Consent can be withdrawn in the popup of the extension, and removing the extension deletes all of its data.
