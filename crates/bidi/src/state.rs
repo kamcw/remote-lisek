@@ -46,8 +46,14 @@ impl State {
         self.contexts.get(context).map(|context| context.number)
     }
 
-    pub(crate) fn context(&self, number: u32) -> Option<String> {
-        self.contexts.iter().find(|(_, context)| context.number == number).map(|(id, _)| id.clone())
+    /// Finds an embedded frame, but only inside the given tab.
+    pub(crate) fn frame(&self, tab: u32, number: u32) -> Option<String> {
+        let (id, frame) = self.contexts.iter().find(|(_, context)| context.number == number)?;
+        let mut root = self.contexts.get(frame.parent.as_ref()?)?;
+        while let Some(parent) = &root.parent {
+            root = self.contexts.get(parent)?;
+        }
+        (root.number == tab).then(|| id.clone())
     }
 
     pub(crate) fn take_dialogs(&mut self) -> Vec<String> {
@@ -157,6 +163,17 @@ mod tests {
         state.apply("log.entryAdded", &json!({"source": {"context": "frame"}, "level": "error", "text": "x"}));
         assert_eq!(state.tab(tab).unwrap().console, [("error".to_owned(), "x".to_owned())]);
         assert_eq!(state.tabs().len(), 1);
+    }
+
+    #[test]
+    fn frames_are_found_only_in_their_tab() {
+        let mut state = State::default();
+        let (tab, other) = (state.add("top", None), state.add("other", None));
+        state.add("outer", Some("top"));
+        let inner = state.add("inner", Some("outer"));
+        assert_eq!(state.frame(tab, inner).as_deref(), Some("inner"));
+        assert_eq!(state.frame(other, inner), None);
+        assert_eq!(state.frame(tab, other), None);
     }
 
     #[test]

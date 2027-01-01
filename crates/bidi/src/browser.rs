@@ -89,13 +89,13 @@ impl Browser {
 
     /// Closes the browser and waits until its profile is free.
     pub async fn close(&self) {
-        // The connection may be gone already; the process is ended below in any case.
-        drop(tokio::time::timeout(Duration::from_secs(5), self.connection.call("browser.close", json!({}))).await);
+        // The profile is deleted anyway, so nothing is gained by the seconds which Firefox
+        // needs to save it. The command still matters if the process is only a launcher.
+        drop(tokio::time::timeout(Duration::from_secs(1), self.connection.call("browser.close", json!({}))).await);
         self.connection.shut().await;
         let mut process = self.process.lock().await;
-        if tokio::time::timeout(Duration::from_secs(5), process.child.wait()).await.is_err() {
-            process.child.kill().await.ok();
-        }
+        process.child.kill().await.ok();
+        process.clean().await;
     }
 
     /// Records a tree of contexts and returns them in document order.
@@ -272,7 +272,7 @@ impl Browser {
         match reference.split_once('@') {
             None => Ok((top, reference)),
             Some((reference, frame)) => {
-                let context = frame.parse().ok().and_then(|number| self.connection.state().context(number));
+                let context = frame.parse().ok().and_then(|number| self.connection.state().frame(tab, number));
                 let context =
                     context.ok_or_else(|| EngineError::new(ErrorCode::Gone, "The frame no longer exists."))?;
                 Ok((context, reference))
@@ -362,8 +362,8 @@ impl Browser {
         let top = self.tab(args.tab_id)?;
         let action = args.action().map_err(invalid)?;
         match action {
-            ActionArgs::Screenshot => return self.screenshot(&top, None).await,
-            ActionArgs::Zoom(region) => return self.screenshot(&top, Some(region)).await,
+            ActionArgs::Screenshot => return self.screenshot(args.tab_id, &top, None).await,
+            ActionArgs::Zoom(region) => return self.screenshot(args.tab_id, &top, Some(region)).await,
             ActionArgs::ScrollTo(reference) => {
                 let (context, reference) = self.reference(args.tab_id, reference)?;
                 return Ok(text(message(&self.agent(&context, "scroll_to", &json!({ "ref": reference })).await?)));
@@ -531,7 +531,24 @@ impl Browser {
 
     // ------------------------------------------------------------ everything else
 
-    async fn screenshot(&self, context: &str, region: Option<[f64; 4]>) -> Result<Output, EngineError> {
+    /// Takes a picture with codes and card numbers hidden.
+    async fn screenshot(&self, tab: u32, context: &str, region: Option<[f64; 4]>) -> Result<Output, EngineError> {
+        let documents = self.documents(tab).await?;
+        for (id, ..) in &documents {
+            let covered = self.agent(id, "cover", &json!({})).await;
+            // A frame may disappear at any time without affecting the others.
+            if id == context {
+                covered?;
+            }
+        }
+        let output = self.picture(context, region).await;
+        for (id, ..) in &documents {
+            drop(self.agent(id, "uncover", &json!({})).await);
+        }
+        output
+    }
+
+    async fn picture(&self, context: &str, region: Option<[f64; 4]>) -> Result<Output, EngineError> {
         let view = self.view(context).await?;
         let mut params = json!({ "context": context, "format": { "type": "image/jpeg", "quality": 0.75 } });
         let Some(region) = region else {
@@ -619,13 +636,11 @@ impl Browser {
         let run = async {
             match self.evaluate(context, code, None).await {
                 Err(error) if needs_function(&error) => {
-                    let expression = format!("(async () => (\n{}\n))()", code.trim().trim_end_matches(';'));
-                    match self.evaluate(context, &expression, None).await {
-                        Err(error) if error.message.starts_with("SyntaxError") => {
-                            self.evaluate(context, &format!("(async () => {{\n{code}\n}})()"), None).await
-                        }
-                        result => result,
-                    }
+                    let expression = format!("(async () => (\n{}\n))", code.trim().trim_end_matches(';'));
+                    // Defining the function without calling it tells whether the code is one expression.
+                    let parsed = self.evaluate(context, &format!("void {expression}"), None).await.is_ok();
+                    let function = if parsed { expression } else { format!("(async () => {{\n{code}\n}})") };
+                    self.evaluate(context, &format!("{function}()"), None).await
                 }
                 result => result,
             }

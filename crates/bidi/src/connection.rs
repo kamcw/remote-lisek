@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::failed;
 use crate::state::State;
 
 /// Longest wait for a command.
@@ -36,6 +35,12 @@ pub(crate) struct Connection {
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Error of a command which has been sent, but not answered.
+fn unknown(cause: &str) -> EngineError {
+    let message = format!("{cause}, so its outcome is unknown. Check the page before repeating it.");
+    EngineError::new(ErrorCode::OutcomeUnknown, message)
 }
 
 impl Connection {
@@ -98,8 +103,8 @@ impl Connection {
         self.commands.send(Message::text(command)).await.map_err(|_| closed())?;
         match tokio::time::timeout(PATIENCE, receiver).await {
             Ok(Ok(result)) => result,
-            Ok(Err(_)) => Err(closed()),
-            Err(_) => Err(failed(format!("Firefox did not finish {method} in time"))),
+            Ok(Err(_)) => Err(unknown("Firefox was closed during the operation")),
+            Err(_) => Err(unknown(&format!("Firefox did not finish {method} in time"))),
         }
     }
 }

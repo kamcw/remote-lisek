@@ -44,7 +44,23 @@ pub struct Options {
 pub(crate) struct Process {
     pub(crate) child: Child,
     pub(crate) url: String,
+    profile: PathBuf,
     _lock: File,
+}
+
+impl Process {
+    /// Deletes cookies, history and everything else left by the browser.
+    ///
+    /// Processes of Firefox may hold files for a moment. Whatever remains is
+    /// deleted before the profile is used again.
+    pub(crate) async fn clean(&self) {
+        for _ in 0..10 {
+            if fs::remove_dir_all(&self.profile).is_ok() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    }
 }
 
 pub(crate) async fn start(options: &Options) -> Result<Process, EngineError> {
@@ -91,17 +107,21 @@ pub(crate) async fn start(options: &Options) -> Result<Process, EngineError> {
         .ok_or_else(|| EngineError::new(ErrorCode::Unavailable, "Firefox did not start its remote interface"))?;
     // A full pipe would stop Firefox, so the rest of the output is discarded.
     tokio::spawn(async move { while let Ok(Some(_)) = lines.next_line().await {} });
-    Ok(Process { child, url, _lock: lock })
+    Ok(Process { child, url, profile, _lock: lock })
 }
 
-/// Picks the first profile which is not used by another server.
+/// Creates an empty profile in the first place not used by another server.
 fn profile(dir: &Path) -> io::Result<(PathBuf, File)> {
     fs::create_dir_all(dir)?;
     for number in 1..=MAX_PROFILES {
         let lock = File::create(dir.join(format!("profile-{number}.lock")))?;
         if lock.try_lock().is_ok() {
             let profile = dir.join(format!("profile-{number}"));
-            fs::create_dir_all(&profile)?;
+            // A terminated server leaves its profile behind.
+            if profile.exists() && fs::remove_dir_all(&profile).is_err() {
+                continue;
+            }
+            fs::create_dir(&profile)?;
             fs::write(profile.join("user.js"), PREFERENCES)?;
             return Ok((profile, lock));
         }
@@ -131,9 +151,10 @@ fn find() -> Option<PathBuf> {
 /// handle disappears together with this process.
 #[cfg(windows)]
 fn bind_children() -> Result<(), win32job::JobError> {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    static BOUND: AtomicBool = AtomicBool::new(false);
-    if BOUND.swap(true, Ordering::Relaxed) {
+    use std::sync::{Mutex, PoisonError};
+    static BOUND: Mutex<bool> = Mutex::new(false);
+    let mut bound = BOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    if *bound {
         return Ok(());
     }
     let mut limits = win32job::ExtendedLimitInfo::new();
@@ -142,6 +163,7 @@ fn bind_children() -> Result<(), win32job::JobError> {
     job.assign_current_process()?;
     // The handle has to stay open until the process ends.
     std::mem::forget(job);
+    *bound = true;
     Ok(())
 }
 
@@ -156,13 +178,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_profile_is_never_shared() {
+    fn a_profile_is_never_shared_or_reused() {
         let dir = std::env::temp_dir().join(format!("remote-lisek-profile-{}", std::process::id()));
         let (first, lock) = profile(&dir).unwrap();
         let (second, _second_lock) = profile(&dir).unwrap();
         assert_ne!(first, second);
+        fs::write(first.join("cookies.sqlite"), "left").unwrap();
         drop(lock);
-        assert_eq!(profile(&dir).unwrap().0, first);
+        let (again, _lock) = profile(&dir).unwrap();
+        assert_eq!(again, first);
+        assert!(!again.join("cookies.sqlite").exists());
         fs::remove_dir_all(dir).ok();
     }
 }
