@@ -51,10 +51,10 @@ pub(crate) struct Process {
 impl Process {
     /// Deletes cookies, history and everything else left by the browser.
     ///
-    /// Processes of Firefox may hold files for a moment. Whatever remains is
+    /// Processes of Firefox may hold files for a moment, longer on a busy disk. Whatever remains is
     /// deleted before the profile is used again.
     pub(crate) async fn clean(&self) {
-        for _ in 0..10 {
+        for _ in 0..50 {
             if fs::remove_dir_all(&self.profile).is_ok() {
                 return;
             }
